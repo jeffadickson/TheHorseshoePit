@@ -1,0 +1,20 @@
+{
+  "name": "rain-rfid-sim",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.mjs",
+    "build:wasm": "node scripts/build_and_verify_wasm.mjs",
+    "test": "node scripts/e2e_mixed_signal_test.mjs",
+    "test:browser": "node scripts/browser_e2e_test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "eecircuit-engine": "^1.9.0",
+    "wabt": "^1.0.39"
+  }
+}

@@ -1,0 +1,36 @@
+* 05_single_poly_nvm_fn.cir
+* Real BSIM4 (modelcard.ptm PTM180P readout FET) Single-Poly Logic-CMOS FN NVM Cell
+* Standard 3.3V I/O gate oxide (tox = 6.5 nm) and lateral capacitive divider:
+*   C_couple = 50 fF (n-well MOS cap), C_tun = 5 fF (tunnel junction), C_read = 5 fF -> alpha = 83.3%.
+* Sequence: 0.2..2.2ms Program (+9.6V) -> Read ('1') -> 3.6..5.6ms Erase (+9.6V) -> Read ('0')
+
+.include modelcard.ptm
+.options gmin=1e-16
+
+* --- High-Voltage Charge-Pump Program / Erase Waveforms ---
+V_cg  vcg  0 PWL(0 0  0.15m 0  0.20m 9.9  2.20m 9.9  2.25m 0  7.0m 0)
+V_tun vtun 0 PWL(0 0  3.55m 0  3.60m 9.9  5.60m 9.9  5.65m 0  7.0m 0)
+
+* --- Lateral Single-Poly Capacitive Divider on Floating Gate Node (vfg) ---
+C_couple vcg  vfg 50f
+C_tun    vfg  vtun 5f
+C_read   vfg  0 5f
+R_ret    vfg  0 1e18
+
+* --- Bidirectional Fowler-Nordheim Tunneling Current across 6.5 nm Tunnel Oxide ---
+B_fn vfg vtun I = (
++   (v(vfg) - v(vtun) > 0.5) ?
++     ( 8e-5 * pow((v(vfg) - v(vtun))/0.65, 2) * exp(-245.0 / ((v(vfg) - v(vtun))/0.65)) ) :
++   (v(vfg) - v(vtun) < -0.5) ?
++     (-8e-5 * pow((v(vtun) - v(vfg))/0.65, 2) * exp(-245.0 / ((v(vtun) - v(vfg))/0.65)) ) :
++     0
++ )
+
+* --- Real BSIM4 PTM180P Readout Transistor (Vth0 = -0.42V, Source = 1.0V) ---
+V_rd_sup vdd_rd 0 1.0
+M_read   v_sense_out vfg vdd_rd vdd_rd PTM180P W=2u L=0.36u
+R_sense  v_sense_out 0 100k
+
+.ic v(vfg)=0.85
+.tran 10u 7.0m uic
+.end

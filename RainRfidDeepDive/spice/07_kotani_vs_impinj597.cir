@@ -1,0 +1,85 @@
+* 07_kotani_vs_impinj597.cir
+* Side-by-Side Real BSIM4 0.18um CMOS (modelcard.ptm PTM180N/PTM180P) Comparison:
+*   1) v(vdd_diode)  : Conventional Diode-Connected 2-Stage Dickson CMOS (baseline)
+*   2) v(vdd_kotani) : Kotani, Sasaki & Ito (IEEE JSSC Nov 2009) 4-T Cross-Coupled Differential Bridge
+*   3) v(vdd_597)    : Impinj US Patent 8,115,597 (filed Mar 2008) 2-T Series Synchronous Element
+*                      (Claim 1/3/6/9/15: PMOS + NMOS strictly in series along a single charge path)
+
+.include modelcard.ptm
+.options gmin=1e-15
+
+* --- Shared 915 MHz Differential RF Input (480 mVpk/side in 0.18um BSIM4, Vth0 ~ 0.40V) ---
+Vrf_p rfp 0 SIN(0 0.48 915e6)
+Vrf_n rfn 0 SIN(0 -0.48 915e6)
+
+* ============================================================================
+* BRANCH 1: CONVENTIONAL DIODE-CONNECTED 2-STAGE CMOS RECTIFIER (BASELINE)
+* ============================================================================
+M_d1 n_d1 0    0    0 PTM180N W=12u L=0.18u
+C_d1 rfp  n_d1 1.5p
+M_d2 n_d2 n_d1 n_d1 0 PTM180N W=12u L=0.18u
+C_d2 rfn  n_d2 1.5p
+M_d3 n_d3 n_d2 n_d2 0 PTM180N W=12u L=0.18u
+C_d3 rfp  n_d3 1.5p
+M_d4 vdd_diode n_d3 n_d3 0 PTM180N W=12u L=0.18u
+C_st_d vdd_diode 0 8p
+R_ld_d vdd_diode 0 120k
+
+* ============================================================================
+* BRANCH 2: KOTANI 4-TRANSISTOR CROSS-COUPLED BRIDGE (IEEE JSSC NOV 2009)
+*   Two parallel conducting paths per stage (active Vth boost & reverse shutoff)
+* ============================================================================
+.subckt kotani_stage dc_in rfp rfn dc_out
+Ckp rfp kp 1.5p
+Ckn rfn kn 1.5p
+Mn1 kp kn dc_in dc_in PTM180N W=10u L=0.18u
+Mn2 kn kp dc_in dc_in PTM180N W=10u L=0.18u
+Mp1 dc_out kn kp dc_out PTM180P W=20u L=0.18u
+Mp2 dc_out kp kn dc_out PTM180P W=20u L=0.18u
+.ends kotani_stage
+
+Xk1 0  rfp rfn k1         kotani_stage
+Xk2 k1 rfp rfn vdd_kotani kotani_stage
+Ck1 k1 0 2p
+C_st_k vdd_kotani 0 8p
+R_ld_k vdd_kotani 0 120k
+
+* ============================================================================
+* BRANCH 3: IMPINJ US 8,115,597 — 2-TRANSISTOR SERIES SYNCHRONOUS ELEMENT
+*   Single charge path per half-stage (Fig 8B, Claims 1, 3, 6, 9, 15):
+*     BN (high phase) -> PMOS Q1 (gate=EN, low phase) -> AN -> NMOS Q2 (gate=BN, high phase) -> EN
+*   Forward half-cycle: both Vsg(Q1) & Vgs(Q2) = 2*Vrf - dV (BOTH strongly ON!)
+*   Reverse half-cycle: both Vsg(Q1) & Vgs(Q2) < 0          (BOTH strongly OFF!)
+* ============================================================================
+.subckt impinj597_elem bn en
+Mp1 an en bn an PTM180P W=24u L=0.18u
+Mn2 an bn en en PTM180N W=14u L=0.18u
+.ends impinj597_elem
+
+* Zeroth stage (Claim 15): ground-referenced synchronous NMOS into s0 (coupled to rfp)
+C_597_0 rfp s0 1.5p
+Cg_0    rfn g0 1.5p
+Rg_0    g0  0  10k
+Mn_0    s0  g0 0 0 PTM180N W=16u L=0.18u
+
+* Three serially coupled 2-T synchronous elements (s0 -> s1 -> s2 -> s3)
+C_597_1 rfn s1 1.5p
+X597_1  s0  s1 impinj597_elem
+
+C_597_2 rfp s2 1.5p
+X597_2  s1  s2 impinj597_elem
+
+C_597_3 rfn s3 1.5p
+X597_3  s2  s3 impinj597_elem
+
+* Output clamp into DC vdd_597 (PMOS gate driven by opposite phase rfp around vdd_597)
+Cg_f    rfp     gf      1.5p
+Rg_f    gf      vdd_597 10k
+Mp_f    vdd_597 gf s3 vdd_597 PTM180P W=24u L=0.18u
+
+C_st_5 vdd_597 0 8p
+R_ld_5 vdd_597 0 120k
+
+.ic v(vdd_diode)=0 v(vdd_kotani)=0 v(vdd_597)=0 v(k1)=0 v(s0)=0 v(s1)=0 v(s2)=0 v(s3)=0
+.tran 0.1n 320n uic
+.end

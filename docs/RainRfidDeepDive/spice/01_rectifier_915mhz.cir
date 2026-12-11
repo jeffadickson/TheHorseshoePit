@@ -1,0 +1,51 @@
+* 01_rectifier_915mhz.cir
+* RAIN RFID 915 MHz 4-Stage Differential Cross-Coupled (Kotani) CMOS Rectifier
+* Upgraded to REAL BSIM4 (level=54) 90nm/130nm CMOS foundry models (modelcard.CMOS90)
+* Includes differential 915 MHz source, 4 cross-coupled BSIM4 stages, shunt clamp & DC load.
+
+.include modelcard.CMOS90
+
+* --- 915 MHz Conjugate-Matched Differential RF Input (~340 mVpk/side) ---
+Vrf_p rf_src_p 0 SIN(0 0.34 915e6)
+Vrf_n rf_src_n 0 SIN(0 -0.34 915e6)
+Rant_p rf_src_p rf_p 25
+Rant_n rf_src_n rf_n 25
+Cpad_p rf_p 0 0.45p
+Cpad_n rf_n 0 0.45p
+
+* --- Subcircuit: 1 Stage of BSIM4 Differential Cross-Coupled CMOS Rectifier ---
+.subckt rect_stage dc_in rfp rfn dc_out
+Ccp rfp n_p 1.2p
+Ccn rfn n_n 1.2p
+* Cross-coupled BSIM4 NMOS (N90)
+Mn1 n_p n_n dc_in dc_in N90 W=8u L=0.12u
+Mn2 n_n n_p dc_in dc_in N90 W=8u L=0.12u
+* Cross-coupled BSIM4 PMOS (P90)
+Mp1 dc_out n_n n_p dc_out P90 W=16u L=0.12u
+Mp2 dc_out n_p n_n dc_out P90 W=16u L=0.12u
+.ends rect_stage
+
+* --- 4 Cascaded BSIM4 Rectifier Stages ---
+Xstg1 0    rf_p rf_n v1   rect_stage
+Xstg2 v1   rf_p rf_n v2   rect_stage
+Xstg3 v2   rf_p rf_n v3   rect_stage
+Xstg4 v3   rf_p rf_n vdd  rect_stage
+
+* --- Inter-stage & Output Hold-up Capacitance (scaled for fast 915 MHz transient) ---
+C1 v1  0 2p
+C2 v2  0 2p
+C3 v3  0 2p
+Cstore vdd 0 12p
+
+* --- BSIM4 PMOS Shunt Voltage Limiter (4-stack clamps > ~1.6 V) ---
+Mlim1 vdd  lim1 lim1 vdd  P90 W=12u L=0.18u
+Mlim2 lim1 lim2 lim2 lim1 P90 W=12u L=0.18u
+Mlim3 lim2 lim3 lim3 lim2 P90 W=12u L=0.18u
+Mlim4 lim3 0    0    lim3 P90 W=12u L=0.18u
+
+* --- Digital Core + Bias Load (~4.5 uA) ---
+Rload vdd 0 240k
+
+.ic v(v1)=0 v(v2)=0 v(v3)=0 v(vdd)=0
+.tran 0.08n 320n uic
+.end

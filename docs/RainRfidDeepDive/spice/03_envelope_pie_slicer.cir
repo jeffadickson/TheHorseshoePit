@@ -1,0 +1,37 @@
+* 03_envelope_pie_slicer.cir
+* RAIN RFID Downlink PIE Demodulator, 1 nF Hold-Up Capacitor & Adaptive Data Slicer
+* Simulates a Gen2 PIE stream (Delimiter + data-0 + data-1 + data-0 + data-1)
+* Tari = 12.5 us, PW (carrier notch) = 4 us, Digital Core Load = 3 uA on C_store = 1 nF.
+
+.model d_schottky d (is=5e-8 n=1.05 rs=50 cjo=0.1p)
+
+* --- Rectified RF Envelope Source (1.15 V during CW, drops to 0.12 V during 4 us PIE notches) ---
+* Delimiter (12.5 us low at 10us), data-0 (12.5us), data-1 (25us), data-0 (12.5us), data-1 (25us)
+Venv rf_env 0 PWL(
++   0u 1.15   10u 1.15
++  10.3u 0.12  22.5u 0.12  22.8u 1.15
++  31.0u 1.15  31.3u 0.12  35.3u 0.12  35.6u 1.15
++  56.0u 1.15  56.3u 0.12  60.3u 0.12  60.6u 1.15
++  69.0u 1.15  69.3u 0.12  73.3u 0.12  73.6u 1.15
++  94.0u 1.15  94.3u 0.12  98.3u 0.12  98.6u 1.15
++ 115.0u 1.15 )
+
+* --- Power Path: Blocking Diode + Full 1 nF Hold-Up Capacitor + 3 uA Core Load ---
+D_holdup rf_env vdd_holdup d_schottky
+C_store  vdd_holdup 0 1n
+I_core   vdd_holdup 0 3u
+
+* --- Fast Envelope Tracker (tau = 0.45 us -> follows PIE notches cleanly) ---
+R_fast rf_env env_fast 450k
+C_fast env_fast 0 1p
+
+* --- Slow Adaptive Threshold Tracker (tau = 28 us -> tracks average RF level) ---
+R_slow rf_env env_slow 2.8Meg
+C_slow env_slow 0 10p
+
+* --- Hysteresis Comparator / Data Slicer (outputs clean digital 0..1V PIE pulses) ---
+B_slice data_out 0 V = v(vdd_holdup) * (0.5 + 0.5 * tanh(40 * (v(env_fast) - 0.82 * v(env_slow))))
+
+.ic v(vdd_holdup)=1.05 v(env_fast)=1.15 v(env_slow)=1.15
+.tran 0.1u 115u uic
+.end

@@ -1,0 +1,68 @@
+* 02_backscatter_ask_psk.cir
+* Real BSIM4 (level=54, modelcard.CMOS90) comparison of Resistive (ASK) vs
+* Capacitive (PSK) Backscatter at 915 MHz showing reflected wave modulation & VDD droop.
+
+.include modelcard.CMOS90
+
+* --- Baseband Backscatter Modulation Bit (HIGH from 150ns to 300ns) ---
+Vmod mod_ctrl 0 PULSE(0 1.2 150n 2n 2n 150n 600n)
+
+* --- Reusable 3-Stage BSIM4 Cross-Coupled Rectifier ---
+.subckt rect3 rfp rfn vout
+C1p rfp p1 1.0p
+C1n rfn n1 1.0p
+Mn1a p1 n1 0 0 N90 W=8u L=0.12u
+Mn1b n1 p1 0 0 N90 W=8u L=0.12u
+Mp1a s1 n1 p1 s1 P90 W=16u L=0.12u
+Mp1b s1 p1 n1 s1 P90 W=16u L=0.12u
+Cs1 s1 0 1.5p
+
+C2p rfp p2 1.0p
+C2n rfn n2 1.0p
+Mn2a p2 n2 s1 s1 N90 W=8u L=0.12u
+Mn2b n2 p2 s1 s1 N90 W=8u L=0.12u
+Mp2a s2 n2 p2 s2 P90 W=16u L=0.12u
+Mp2b s2 p2 n2 s2 P90 W=16u L=0.12u
+Cs2 s2 0 1.5p
+
+C3p rfp p3 1.0p
+C3n rfn n3 1.0p
+Mn3a p3 n3 s2 s2 N90 W=8u L=0.12u
+Mn3b n3 p3 s2 s2 N90 W=8u L=0.12u
+Mp3a vout n3 p3 vout P90 W=16u L=0.12u
+Mp3b vout p3 n3 vout P90 W=16u L=0.12u
+Cst vout 0 3.0p
+Rld vout 0 90k
+.ends rect3
+
+* === BRANCH A: RESISTIVE (ASK) SHUNT MODULATOR ===
+Va_p a_src_p 0 SIN(0 0.44 915e6)
+Va_n a_src_n 0 SIN(0 -0.44 915e6)
+Ra_p a_src_p rf_ask_p 180
+Ra_n a_src_n rf_ask_n 180
+La_p rf_ask_p 0 42n
+La_n rf_ask_n 0 42n
+Ca_p rf_ask_p 0 0.72p
+Ca_n rf_ask_n 0 0.72p
+M_ask rf_ask_p mod_ctrl rf_ask_n 0 N90 W=36u L=0.12u
+Xrect_ask rf_ask_p rf_ask_n vdd_ask rect3
+
+* === BRANCH B: CAPACITIVE (PSK) MODULATOR ===
+Vp_p p_src_p 0 SIN(0 0.44 915e6)
+Vp_n p_src_n 0 SIN(0 -0.44 915e6)
+Rp_p p_src_p rf_psk_p 180
+Rp_n p_src_n rf_psk_n 180
+Lp_p rf_psk_p 0 42n
+Lp_n rf_psk_n 0 42n
+Cp_p rf_psk_p 0 0.72p
+Cp_n rf_psk_n 0 0.72p
+C_mod1 rf_psk_p psk_mid1 0.9p
+M_psk  psk_mid1 mod_ctrl psk_mid2 0 N90 W=24u L=0.12u
+C_mod2 psk_mid2 rf_psk_n 0.9p
+R_bias1 psk_mid1 0 10Meg
+R_bias2 psk_mid2 0 10Meg
+Xrect_psk rf_psk_p rf_psk_n vdd_psk rect3
+
+.ic v(vdd_ask)=0 v(vdd_psk)=0
+.tran 0.1n 370n uic
+.end

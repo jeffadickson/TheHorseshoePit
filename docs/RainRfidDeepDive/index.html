@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAIN RFID Silicon Deep Dive — Die Teardowns, Live ngspice &amp; Verilog-to-WASM Lab</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-kicker">ISO/IEC 18000-63 · 915 MHz</div>
+      <h1>RAIN RFID Silicon Deep Dive</h1>
+      <p>Die teardowns, transistor schematics, live ngspice-45.2 (WASM), and Verilator-verified Gen2 RTL.</p>
+    </div>
+
+    <nav class="nav-links" id="nav">
+      <a href="#sec-die" class="active"><span class="nav-num">00</span>Die Photos &amp; Floorplan</a>
+      <a href="#sec-rectifier"><span class="nav-num">01</span>RF Link &amp; BSIM4 Rectifier</a>
+      <a href="#sec-fg-rect"><span class="nav-num">01b</span>FG Vt-Trimmed Rectifier</a>
+      <a href="#sec-kotani-597"><span class="nav-num">01c</span>Kotani vs. Impinj '597</a>
+      <a href="#sec-backscatter"><span class="nav-num">02</span>Backscatter (ASK vs PSK)</a>
+      <a href="#sec-pie"><span class="nav-num">03</span>PIE Demod &amp; Hold-Up Cap</a>
+      <a href="#sec-tram-nvm"><span class="nav-num">04</span>TRAM &amp; Single-Poly NVM</a>
+      <a href="#sec-gen2"><span class="nav-num">05</span>Full-Chip Gen2 WASM Lab</a>
+      <a href="#sec-200tags"><span class="nav-num">05b</span>200-Tag Reader Simulator</a>
+      <a href="#sec-patents-papers"><span class="nav-num">06</span>Patent History &amp; Papers</a>
+    </nav>
+
+    <div class="status-box">
+      <div class="status-row">
+        <span>ngspice-45.2 WASM</span>
+        <span id="st-spice" class="pill wait">LOADING</span>
+      </div>
+      <div class="status-row">
+        <span>gen2_tag.wasm (RTL)</span>
+        <span id="st-wasm" class="pill wait">LOADING</span>
+      </div>
+      <div class="status-row">
+        <span>Verilator Parity</span>
+        <span class="pill ok">100% EXACT</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- ==================== 00: DIE PHOTOS & FLOORPLAN ==================== -->
+    <section id="sec-die">
+      <div class="chapter-tag">Chapter 00 · Physical Silicon &amp; Teardown</div>
+      <h2>Inside a Grain-of-Salt 915 MHz System-on-Chip</h2>
+      <p class="lead">
+        A modern RAIN RFID tag IC (such as an Impinj Monza R6 or M800, or NXP UCODE 9) is roughly
+        <code>360 × 250 µm</code>, thinned to <code>120 µm</code>, and has just <strong>two electrical pads</strong>
+        (<code>RF+</code> and <code>RF-</code>). On ~4–10 µW of harvested radio energy, it rectifies millivolts of
+        915 MHz RF into a regulated ~1 V rail, decodes downlink commands, executes the ISO 18000-63 state machine,
+        holds session state across multi-second RF dropouts in leaky-capacitor TRAM cells, and stores its EPC in
+        single-poly logic-CMOS nonvolatile memory.
+      </p>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Interactive Microscope Die Inspector</div>
+          <div class="btn-row">
+            <button id="btn-die-r6" class="active">Impinj Monza R6 (2-pad)</button>
+            <button id="btn-die-m4">Impinj Monza 4 (4-pad)</button>
+          </div>
+        </div>
+        <div class="die-stage">
+          <div>
+            <div class="die-frame">
+              <img id="die-img" src="./assets/monza_r6_die.jpg" alt="Monza RFID die photo" />
+              <svg id="die-overlay" class="die-overlay" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="credit" id="die-credit"></div>
+          </div>
+          <div class="die-info-panel" id="die-info">
+            <h4 id="die-region-title">Click or hover a region on the die</h4>
+            <p id="die-region-desc" style="font-size:13.5px; color:var(--text-dim); margin:0;"></p>
+            <div class="die-specs" id="die-region-specs"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="photo-card">
+          <img src="./assets/monza_r6_antenna.png" alt="Monza R6 DogBone antenna closeup" />
+          <div class="cap">
+            <strong>Conjugate-Matched Foil Antenna</strong>
+            The central loop looks like a DC short across the die, but at 915 MHz its ~30–40 nH inductance resonates out the chip's ~1 pF capacitive input.
+          </div>
+        </div>
+        <div class="photo-card">
+          <img src="./assets/monza_4_penny.png" alt="Monza 4 next to grain of salt on a penny" />
+          <div class="cap">
+            <strong>Scale: Grain of Salt vs. Die</strong>
+            Monza 4 (590 × 590 µm) sitting on the "U" of TRUST on a US penny next to a single grain of table salt (on the "R"). Newer M800 dice are ~3× smaller in area.
+          </div>
+        </div>
+        <div class="photo-card">
+          <img src="./assets/monza_4_on_8751.png" alt="Monza 4 sitting on top of Intel 8751" />
+          <div class="cap">
+            <strong>CMOS Scaling: Monza 4 on Intel 8751</strong>
+            An entire 915 MHz mixed-signal radio + NVM + Gen2 FSM die resting on the surface of a 1983 Intel 8751 microcontroller die.
+          </div>
+        </div>
+      </div>
+      <div class="credit">
+        Microscope &amp; teardown photography courtesy of <a href="https://www.righto.com/2016/10/inside-rfid-race-timing-chip-die-photos.html" target="_blank">Ken Shirriff (righto.com)</a>.
+      </div>
+
+      <div class="callout">
+        <strong>The Silicon &amp; Business History (Caltech → Impinj):</strong>
+        Carver Mead and Chris Diorio founded Impinj in 2000 around <em>IMPact-ionized hot-electron INJection</em> (IHEI) in floating-gate pFETs—originally targeting self-trimming analog data converters right as the telecom bust hit. In 2003 they tried licensing single-poly logic-CMOS NVM (AEON) as IP to chipmakers; when Wal-Mart's 2004/2005 RFID mandate arrived and Diorio co-chaired the EPCglobal Gen2 group, CEO Bill Colleran pivoted Impinj directly into building tag ICs and readers—eventually selling the AEON IP business to Virage Logic (now Synopsys) while keeping the license for their own RFID chips.
+      </div>
+    </section>
+
+    <!-- ==================== 01: RF LINK & CMOS RECTIFIER ==================== -->
+    <section id="sec-rectifier">
+      <div class="chapter-tag">Chapter 01 · RF Power Harvesting</div>
+      <h2>915 MHz Link Budget &amp; Cross-Coupled CMOS Rectifier</h2>
+      <p class="lead">
+        At 10 meters from a 4 W EIRP reader, only ~18 µW reaches the chip (~200–300 mV peak across the pads).
+        Normal silicon diodes (~0.7 V drop) would sit completely dead. Instead, RAIN chips pair a high-<em>Q</em>
+        conjugate-matched antenna with a multi-stage <strong>differential cross-coupled CMOS rectifier</strong>
+        using native / low-<em>V</em><sub>t</sub> (or <em>V</em><sub>t</sub>-compensated) MOSFETs and an AutoTune switched capacitor bank.
+      </p>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Transistor-Level Schematic — Matching, AutoTune, Rectifier &amp; Shunt Clamp</div>
+        </div>
+        <div class="schematic-box" id="sch-rectifier"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Interactive RF Link &amp; AutoTune Explorer (Real-Time Physics)</div>
+          <div class="btn-row">
+            <button id="btn-autotune" class="active">AutoTune: ON</button>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="ctrl">
+            <label>Reader Distance <span id="val-dist">6.0 m</span></label>
+            <input type="range" id="sl-dist" min="0.5" max="15" step="0.1" value="6.0" />
+          </div>
+          <div class="ctrl">
+            <label>Reader EIRP <span id="val-eirp">36 dBm (4 W)</span></label>
+            <input type="range" id="sl-eirp" min="24" max="36" step="0.5" value="36" />
+          </div>
+          <div class="ctrl">
+            <label>Env Detuning ΔC <span id="val-detune">0.00 pF</span></label>
+            <input type="range" id="sl-detune" min="-0.35" max="0.35" step="0.01" value="0.00" />
+          </div>
+          <div class="ctrl">
+            <label>Core Load Current <span id="val-iload">4.0 µA</span></label>
+            <input type="range" id="sl-iload" min="1.5" max="15" step="0.5" value="4.0" />
+          </div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="m-label">Delivered P_chip</div><div class="m-val" id="m-pchip">--</div></div>
+          <div class="metric"><div class="m-label">Pad Swing V_pk</div><div class="m-val" id="m-vpk">--</div></div>
+          <div class="metric"><div class="m-label">Rectified VDD</div><div class="m-val" id="m-vdd">--</div></div>
+          <div class="metric"><div class="m-label">Match Loss (|Γ|²)</div><div class="m-val" id="m-match">--</div></div>
+          <div class="metric"><div class="m-label">Chip State</div><div class="m-val" id="m-chipst">--</div></div>
+        </div>
+        <canvas id="cv-link" width="960" height="230"></canvas>
+
+        <!-- Real ngspice workbench -->
+        <div class="spice-workbench">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
+            <div class="card-title">Live ngspice-45.2 (WASM · Real BSIM4 <code>modelcard.CMOS90</code>) — <code>spice/01_rectifier_915mhz.cir</code></div>
+            <div class="btn-row">
+              <button class="primary" data-run-spice="01">▶ Run Real ngspice-45.2</button>
+              <button data-reset-spice="01">Reset Netlist</button>
+            </div>
+          </div>
+          <div class="spice-grid">
+            <div>
+              <textarea class="netlist" id="nl-01" spellcheck="false"></textarea>
+              <div class="spice-meta"><span id="meta-01">Real BSIM4 level=54 N90/P90 MOSFETs — edit W/L, RF amplitude, or Rload and re-run</span></div>
+            </div>
+            <div>
+              <div class="legend" id="leg-01"></div>
+              <canvas id="cv-sp-01" width="560" height="265"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 01b: IMPINJ US 7,561,866 FG Vt-TRIMMED RECTIFIER ==================== -->
+    <section id="sec-fg-rect">
+      <div class="chapter-tag">Chapter 01b · Impinj US Patent 7,561,866 / 8,244,201 (Oliver &amp; Diorio)</div>
+      <h2>Floating-Gate V<sub>t</sub>-Trimmed BSIM4 Rectifier</h2>
+      <p class="lead">
+        How do you make a standard <code>Vth0 = +0.40 V</code> CMOS transistor rectify a weak <code>340 mVpk</code>
+        RF wave without foundry native-implant masks or static bias current? Impinj patented coupling each rectifier
+        switch gate to an isolated <strong>floating gate</strong> trimmed via tunneling (<code>US 7,561,866 Fig. 9</code>).
+        Trimming right near <code>V<sub>t</sub></code> boosts DC output over <strong>3×</strong>; over-trimming past
+        <code>V<sub>t</sub></code> triggers reverse conduction and collapses output (<code>Fig. 7D</code>).
+      </p>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Schematic — Floating-Gate Biased BSIM4 Rectifier Stage (US 7,561,866)</div></div>
+        <div class="schematic-box" id="sch-fg-rect"></div>
+
+        <div class="spice-workbench">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
+            <div class="card-title">Live ngspice-45.2 (WASM · Real BSIM4 <code>PTM180N</code>) — <code>spice/06_fg_vt_trimmed_rectifier.cir</code></div>
+            <div class="btn-row">
+              <button class="primary" data-run-spice="06">▶ Run Real ngspice-45.2</button>
+              <button data-reset-spice="06">Reset Netlist</button>
+            </div>
+          </div>
+          <div class="spice-grid">
+            <div>
+              <textarea class="netlist" id="nl-06" spellcheck="false"></textarea>
+              <div class="spice-meta"><span id="meta-06">Compare v(vdd_untrim)=0.38V vs v(vdd_fg_opt)=1.20V vs v(vdd_fg_over)=0.16V (edit vtrim= to sweep!)</span></div>
+            </div>
+            <div>
+              <div class="legend" id="leg-06"></div>
+              <canvas id="cv-sp-06" width="560" height="265"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 01c: KOTANI (JSSC 2009) vs IMPINJ '597 SIDE-BY-SIDE ==================== -->
+    <section id="sec-kotani-597">
+      <div class="chapter-tag">Chapter 01c · Topology Shootout &amp; PTAB IPR2020-00519</div>
+      <h2>Kotani's 4-T Bridge (JSSC 2009) vs. Impinj's 2-T Series Synchronous Rectifier ('597)</h2>
+      <p class="lead">
+        In November 2009, <strong>Koji Kotani, Atsushi Sasaki &amp; Takashi Ito</strong> (Tohoku University) published the landmark
+        <em>IEEE JSSC</em> differential-drive CMOS rectifier (<code>67.5% PCE</code> in plain 0.18 µm CMOS)—a 4-transistor
+        cross-coupled parallel bridge. Just months earlier (March 2008), Impinj filed <strong>US 8,115,597</strong>, claiming a
+        <em>2-transistor PMOS+NMOS series element</em> forming a single charge path per half-stage. That seemingly subtle
+        "parallel bridge vs. series single-path" distinction is how Impinj survived NXP's PTAB invalidity challenge
+        (<code>IPR2020-00519</code>) and won in federal court.
+      </p>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Side-by-Side Schematic — Kotani 4-T Parallel Bridge vs. Impinj '597 2-T Series Element</div></div>
+        <div class="schematic-box" id="sch-kotani-597"></div>
+
+        <div class="spice-workbench">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
+            <div class="card-title">Live ngspice-45.2 (WASM · Real 0.18 µm BSIM4 <code>PTM180N/P</code>) — <code>spice/07_kotani_vs_impinj597.cir</code></div>
+            <div class="btn-row">
+              <button class="primary" data-run-spice="07">▶ Run Real ngspice-45.2</button>
+              <button data-reset-spice="07">Reset Netlist</button>
+            </div>
+          </div>
+          <div class="spice-grid">
+            <div>
+              <textarea class="netlist" id="nl-07" spellcheck="false"></textarea>
+              <div class="spice-meta"><span id="meta-07">All three branches share identical 480 mVpk RF, 4 pumping caps (1.92 V ideal), 8 pF Cstore &amp; 120 kΩ load!</span></div>
+            </div>
+            <div>
+              <div class="legend" id="leg-07"></div>
+              <canvas id="cv-sp-07" width="560" height="265"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 02: BACKSCATTER MODULATOR ==================== -->
+    <section id="sec-backscatter">
+      <div class="chapter-tag">Chapter 02 · Uplink Modulation</div>
+      <h2>Backscatter Modulator: Resistive (ASK) vs. Capacitive (PSK)</h2>
+      <p class="lead">
+        The tag has no local oscillator or power amplifier. To reply, a single MOSFET toggles the chip's input
+        impedance between <code>Z₀</code> and <code>Z₁</code>. Shorting the pads (ASK) maximizes reflection swing
+        <code>|Γ₁ − Γ₀|</code> but starves the rectifier during every high symbol; switching a parallel capacitor (PSK)
+        rotates the phase of <code>Γ</code> while keeping RF energy flowing into the rectifier.
+      </p>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Transistor-Level Schematic — ASK Shunt vs. PSK Switched-Cap Modulator</div></div>
+        <div class="schematic-box" id="sch-backscatter"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Interactive Complex Γ-Plane (Smith Unit Circle) &amp; Power Trade-Off</div></div>
+        <div class="controls">
+          <div class="ctrl">
+            <label>ASK Shunt R_on <span id="val-rask">80 Ω</span></label>
+            <input type="range" id="sl-rask" min="10" max="1500" step="10" value="80" />
+          </div>
+          <div class="ctrl">
+            <label>PSK Switched ΔC <span id="val-cpsk">0.55 pF</span></label>
+            <input type="range" id="sl-cpsk" min="0.05" max="1.60" step="0.05" value="0.55" />
+          </div>
+        </div>
+        <div class="grid-2" style="align-items:center;">
+          <canvas id="cv-gamma" width="460" height="320"></canvas>
+          <div>
+            <div class="metrics" style="grid-template-columns:1fr 1fr;">
+              <div class="metric"><div class="m-label">ASK ΔRCS |ΔΓ|²</div><div class="m-val warn" id="m-ask-rcs">--</div></div>
+              <div class="metric"><div class="m-label">ASK Min Power</div><div class="m-val bad" id="m-ask-pwr">--</div></div>
+              <div class="metric"><div class="m-label">PSK ΔRCS |ΔΓ|²</div><div class="m-val ok" id="m-psk-rcs">--</div></div>
+              <div class="metric"><div class="m-label">PSK Min Power</div><div class="m-val ok" id="m-psk-pwr">--</div></div>
+            </div>
+            <p style="font-size:13px; color:var(--text-dim); margin:8px 0 0;">
+              Notice on the unit circle: moving <code>Γ₁</code> straight toward <code>-1</code> (short circuit) hits the outer rim where harvested power <code>1 − |Γ₁|² → 0</code>. Moving <code>Γ₁</code> along an arc via <code>ΔC</code> keeps it inside the power circle while giving a clean phase jump that an I/Q reader demodulates effortlessly.
+            </p>
+          </div>
+        </div>
+
+        <div class="spice-workbench">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
+            <div class="card-title">Live ngspice-45.2 (WASM) — <code>spice/02_backscatter_ask_psk.cir</code></div>
+            <div class="btn-row">
+              <button class="primary" data-run-spice="02">▶ Run Real ngspice-45.2</button>
+              <button data-reset-spice="02">Reset Netlist</button>
+            </div>
+          </div>
+          <div class="spice-grid">
+            <div>
+              <textarea class="netlist" id="nl-02" spellcheck="false"></textarea>
+              <div class="spice-meta"><span id="meta-02">Compare v(vdd_ask) sag vs v(vdd_psk) during the 150 ns backscatter symbol</span></div>
+            </div>
+            <div>
+              <div class="legend" id="leg-02"></div>
+              <canvas id="cv-sp-02" width="560" height="265"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 03: PIE DEMODULATOR & HOLD-UP CAP ==================== -->
+    <section id="sec-pie">
+      <div class="chapter-tag">Chapter 03 · Downlink Demodulator &amp; Power Integrity</div>
+      <h2>PIE Notches, 1 nF Hold-Up Cap &amp; Adaptive Data Slicer</h2>
+      <p class="lead">
+        When the reader talks, it briefly punches notches in the 915 MHz carrier (Pulse-Interval Encoding: short high = <code>0</code>,
+        long high = <code>1</code>). A blocking diode isolates the 1 nF hold-up cap so <code>VDD</code> drops only ~30–45 mV during each
+        4 µs notch, while a fast/slow RC ratio comparator slices clean digital bits across a 40 dB range of reader distances.
+      </p>
+
+      <div class="card">
+        <div class="card-header"><div class="card-title">Schematic — Hold-Up Cap, Fast/Slow Envelope Trackers &amp; Comparator</div></div>
+        <div class="schematic-box" id="sch-pie"></div>
+
+        <div class="spice-workbench">
+          <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
+            <div class="card-title">Live ngspice-45.2 (WASM) — <code>spice/03_envelope_pie_slicer.cir</code></div>
+            <div class="btn-row">
+              <button class="primary" data-run-spice="03">▶ Run Real ngspice-45.2</button>
+              <button data-reset-spice="03">Reset Netlist</button>
+            </div>
+          </div>
+          <div class="spice-grid">
+            <div>
+              <textarea class="netlist" id="nl-03" spellcheck="false"></textarea>
+              <div class="spice-meta"><span id="meta-03">Try changing C_store (1n -> 100p) or I_core (3u -> 30u) to watch VDD brown out!</span></div>
+            </div>
+            <div>
+              <div class="legend" id="leg-03"></div>
+              <canvas id="cv-sp-03" width="560" height="265"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 04: TRAM & SINGLE-POLY NVM ==================== -->
+    <section id="sec-tram-nvm">
+      <div class="chapter-tag">Chapter 04 · Device Physics: Persistence &amp; Nonvolatile Storage</div>
+      <h2>TRAM Leaky-Capacitor Flags &amp; Single-Poly FN Tunneling NVM</h2>
+      <p class="lead">
+        Two clever uses of the foundry's existing <strong>3.3 V thick I/O gate oxide (~6.5 nm)</strong>:
+        (1) <strong>TRAM</strong> cells—1-bit ultra-low-leakage MOS capacitors that remember session flags <code>A/B</code> across multi-second RF dropouts without wearing out NVM, and
+        (2) <strong>single-poly floating-gate NVM</strong> using a lateral capacitive divider (<code>C_couple ≫ C_tun</code>) to drive nanoamp bidirectional Fowler-Nordheim tunneling from a microwatt charge pump.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">TRAM Session Persistence Cell</div></div>
+          <div class="schematic-box" id="sch-tram"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Single-Poly Logic-CMOS FN NVM Cell</div></div>
+          <div class="schematic-box" id="sch-nvm"></div>
+        </div>
+      </div>
+
+      <!-- Interactive TRAM vs Temperature + FN J(E) cliff -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">Interactive TRAM Decay vs. Temperature</div></div>
+          <div class="controls" style="grid-template-columns:1fr 1fr;">
+            <div class="ctrl">
+              <label>Ambient Temp <span id="val-temp">25 °C</span></label>
+              <input type="range" id="sl-temp" min="-20" max="65" step="1" value="25" />
+            </div>
+            <div class="ctrl">
+              <label>RF Dropout Window <span id="val-drop">1.8 s</span></label>
+              <input type="range" id="sl-drop" min="0.2" max="5.0" step="0.1" value="1.8" />
+            </div>
+          </div>
+          <canvas id="cv-tram-temp" width="460" height="220"></canvas>
+          <p style="font-size:12.5px; color:var(--text-dim); margin:10px 0 0;">
+            Leakage roughly doubles every ~9 °C. Slide to <strong>−20 °C</strong> (cold-chain freezer) to see S2/S3 hold for minutes; slide to <strong>+65 °C</strong> (hot truck) to watch it bleed out fast.
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">FN Tunneling Cliff: J_FN(E) = A·E²·exp(−B/E)</div></div>
+          <div class="controls" style="grid-template-columns:1fr 1fr;">
+            <div class="ctrl">
+              <label>Charge-Pump V_CG <span id="val-vcg">9.6 V</span></label>
+              <input type="range" id="sl-vcg" min="4.0" max="11.5" step="0.1" value="9.6" />
+            </div>
+            <div class="ctrl">
+              <label>Coupling Ratio α <span id="val-alpha">83%</span></label>
+              <input type="range" id="sl-alpha" min="50" max="95" step="1" value="83" />
+            </div>
+          </div>
+          <canvas id="cv-fn-cliff" width="460" height="220"></canvas>
+          <p style="font-size:12.5px; color:var(--text-dim); margin:10px 0 0;" id="fn-readout"></p>
+        </div>
+      </div>
+
+      <!-- Real ngspice for TRAM (04) and NVM (05) -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Live ngspice-45.2 (WASM) — <code>spice/04_tram_persistence.cir</code></div>
+          <div class="btn-row">
+            <button class="primary" data-run-spice="04">▶ Run Real ngspice-45.2</button>
+            <button data-reset-spice="04">Reset Netlist</button>
+          </div>
+        </div>
+        <div class="spice-grid">
+          <div>
+            <textarea class="netlist" id="nl-04" spellcheck="false"></textarea>
+            <div class="spice-meta"><span id="meta-04">RF drops from 0.4s to 2.2s: watch flag_s2 recover 'B' while flag_s1 resets to 'A'</span></div>
+          </div>
+          <div>
+            <div class="legend" id="leg-04"></div>
+            <canvas id="cv-sp-04" width="560" height="265"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Live ngspice-45.2 (WASM) — <code>spice/05_single_poly_nvm_fn.cir</code></div>
+          <div class="btn-row">
+            <button class="primary" data-run-spice="05">▶ Run Real ngspice-45.2</button>
+            <button data-reset-spice="05">Reset Netlist</button>
+          </div>
+        </div>
+        <div class="spice-grid">
+          <div>
+            <textarea class="netlist" id="nl-05" spellcheck="false"></textarea>
+            <div class="spice-meta"><span id="meta-05">2 ms Program (V_FG -> -0.37V, sense=0.96V '1') then 2 ms Erase (V_FG -> +1.13V, sense=0V '0')</span></div>
+          </div>
+          <div>
+            <div class="legend" id="leg-05"></div>
+            <canvas id="cv-sp-05" width="560" height="265"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 05: FULL-CHIP VERILOG->WASM GEN2 LAB ==================== -->
+    <section id="sec-gen2">
+      <div class="chapter-tag">Chapter 05 · Full Mixed-Signal Chip &amp; Multi-Tag Lab</div>
+      <h2>Verilator-Verified Gen2 Tag RTL Running in WebAssembly</h2>
+      <p class="lead">
+        Below runs our real <code>wasm/gen2_tag.wasm</code> core (2,487 bytes, cross-verified cycle-for-cycle with
+        100% bit-exact parity against <code>rtl/gen2_tag.v</code> compiled in Verilator 5.020), coupled to our analog
+        RF power and TRAM leaky-capacitor model. Step through a single tag to prove how it knows it was read, then unleash
+        up to 100 tags in a Slotted ALOHA inventory round.
+      </p>
+
+      <!-- Lab A: Single-Tag Handshake & Logic Analyzer -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Lab A — Single-Tag Handshake &amp; Logic Analyzer (Real <code>gen2_tag.wasm</code>)</div>
+          <div class="btn-row">
+            <button id="st-btn-reset" class="danger">Reset / POR</button>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button id="st-btn-sel" class="gold">Select(EPC=3034)</button>
+          <button id="st-btn-query" class="primary">1. Query(S2, A, Q=0)</button>
+          <button id="st-btn-ack" class="primary">2. ACK(RN16) → EPC</button>
+          <button id="st-btn-badcrc">Re-ACK (Bad CRC)</button>
+          <button id="st-btn-qrep" class="primary">3. QueryRep(S2) [A→B]</button>
+          <button id="st-btn-null" class="gold">⚡ 1.5s RF Null (TRAM)</button>
+          <button id="st-btn-query-b">Query(S2, B)</button>
+        </div>
+        <div class="btn-row" style="margin-bottom:12px;">
+          <button id="st-btn-reqrn">4. Req_RN → Open</button>
+          <button id="st-btn-read">Read User Bank</button>
+          <button id="st-btn-wr-low" class="danger">Write EPC (Low RF → 0x0B!)</button>
+          <button id="st-btn-wr-ok" class="primary">Write EPC (HV Pump OK!)</button>
+          <button id="st-btn-lock" class="gold">Lock EPC Bank</button>
+          <button id="st-btn-kill" class="danger">Kill Tag</button>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="m-label">FSM State</div><div class="m-val" id="la-state">READY</div></div>
+          <div class="metric"><div class="m-label">Session S2 / SL</div><div class="m-val" id="la-flag">A (0) / SL=0</div></div>
+          <div class="metric"><div class="m-label">TRAM S2 Cap</div><div class="m-val" id="la-tram">0.00 V</div></div>
+          <div class="metric"><div class="m-label">EPC Low16 / Lock</div><div class="m-val" id="la-epc">0x9ABC (Open)</div></div>
+          <div class="metric"><div class="m-label">EPC CRC-16</div><div class="m-val" id="la-crc">0x4AF0</div></div>
+        </div>
+        <canvas id="cv-la" width="960" height="250"></canvas>
+        <div class="pkt-log" id="la-log" style="margin-top:10px; height:115px;"></div>
+      </div>
+
+      <!-- Lab B: Multi-Tag Slotted ALOHA Arena -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Lab B — Multi-Tag Inventory Arena (Dynamic-Q Slotted ALOHA + RF Nulls)</div>
+          <div class="btn-row">
+            <button id="mt-btn-run" class="primary">▶ Run Inventory</button>
+            <button id="mt-btn-step">Step 1 Slot</button>
+            <button id="mt-btn-null" class="gold">⚡ Inject 1.5s RF Null</button>
+            <button id="mt-btn-reset">Reset Population</button>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="ctrl">
+            <label>Tags in Box <span id="val-ntags">32</span></label>
+            <input type="range" id="sl-ntags" min="4" max="100" step="4" value="32" />
+          </div>
+          <div class="ctrl">
+            <label>Initial Q (2^Q slots) <span id="val-q">Q=4 (16)</span></label>
+            <input type="range" id="sl-q" min="1" max="8" step="1" value="4" />
+          </div>
+          <div class="ctrl">
+            <label>Session <span id="val-sess">S2 (TRAM ≥2s)</span></label>
+            <input type="range" id="sl-sess" min="0" max="3" step="1" value="2" />
+          </div>
+          <div class="ctrl">
+            <label>Ambient Temp (TRAM) <span id="val-mttemp">25 °C</span></label>
+            <input type="range" id="sl-mttemp" min="-20" max="65" step="5" value="25" />
+          </div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="m-label">Unique Tags Read</div><div class="m-val ok" id="mt-read">0 / 32</div></div>
+          <div class="metric"><div class="m-label">Current Q</div><div class="m-val" id="mt-q">4</div></div>
+          <div class="metric"><div class="m-label">Slots (OK / Empty / Coll)</div><div class="m-val" id="mt-slots">0 / 0 / 0</div></div>
+          <div class="metric"><div class="m-label">Slot Efficiency</div><div class="m-val" id="mt-eff">--</div></div>
+          <div class="metric"><div class="m-label">Est. Throughput</div><div class="m-val ok" id="mt-tps">--</div></div>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#334155"></span>Ready (A)</span>
+          <span class="legend-item"><span class="swatch" style="background:#38bdf8"></span>Arbitrate (counting)</span>
+          <span class="legend-item"><span class="swatch" style="background:#f59e0b"></span>Reply (RN16)</span>
+          <span class="legend-item"><span class="swatch" style="background:#fb7185"></span>Collision!</span>
+          <span class="legend-item"><span class="swatch" style="background:#a78bfa"></span>Acknowledged (EPC)</span>
+          <span class="legend-item"><span class="swatch" style="background:#34d399"></span>Read! (Flag=B)</span>
+        </div>
+        <div class="tag-grid" id="mt-grid"></div>
+        <div class="pkt-log" id="mt-log" style="margin-top:12px;"></div>
+
+        <details class="code-drawer">
+          <summary>View Complete Tiny Tapeout Verilog RTL (<code>tt_um_rain_rfid.v</code> + <code>pie_rx.v</code> + <code>gen2_tag.v</code> + <code>backscatter_tx.v</code>)</summary>
+          <div class="btn-row" style="margin-top:10px;">
+            <button class="active" data-rtl="tt_um_rain_rfid.v">tt_um_rain_rfid.v (Top)</button>
+            <button data-rtl="pie_rx.v">pie_rx.v (1-Wire PIE RX)</button>
+            <button data-rtl="gen2_tag.v">gen2_tag.v (Gen2 FSM)</button>
+            <button data-rtl="backscatter_tx.v">backscatter_tx.v (FM0 TX)</button>
+          </div>
+          <pre id="rtl-src">Loading rtl/tt_um_rain_rfid.v...</pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- ==================== 05b: 200-TAG READER INTERROGATOR SIMULATOR ==================== -->
+    <section id="sec-200tags">
+      <div class="chapter-tag">Chapter 05b · Full Reader Receiver + 200 Simultaneous WASM Tags</div>
+      <h2>How a Reader Interrogates 200 Tags in Under a Second</h2>
+      <p class="lead">
+        This simulator instantiates <strong>200 independent <code>gen2_tag.wasm</code> chips</strong> spread across a
+        pallet (1.5–9.0 m from the reader) and drives them with a realistic Gen2 interrogator receiver:
+        dynamic-<em>Q</em> slot tracking (Gen2 Annex D), realistic millisecond airtime budgeting (empty slot vs. collision vs.
+        <code>RN16 → ACK → EPC</code>), optional <strong>RF capture effect</strong> (decoding the stronger tag in a 2-tag
+        collision when ΔP ≥ 6 dB), and a live baseband receiver oscilloscope.
+      </p>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">200-Tag Interrogator Receiver &amp; Dynamic-Q Lab (200 Live <code>gen2_tag.wasm</code> Chips)</div>
+          <div class="btn-row">
+            <button id="r200-btn-run" class="primary">▶ Interrogate 200 Tags</button>
+            <button id="r200-btn-fast" class="gold">⚡ Run Full Sweep Instant</button>
+            <button id="r200-btn-null" class="danger">🚧 Forklift RF Null (1.5s)</button>
+            <button id="r200-btn-reset">Reset 200 Tags</button>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="ctrl">
+            <label>Q Control Mode <span id="val-r200-mode">Dynamic-Q (Annex D)</span></label>
+            <div class="btn-row" style="margin-top:2px;">
+              <button id="r200-dyn-btn" class="active" style="padding:4px 9px; font-size:11.5px;">Dynamic-Q</button>
+              <button id="r200-fix-btn" style="padding:4px 9px; font-size:11.5px;">Fixed-Q</button>
+              <button id="r200-cap-btn" class="active" style="padding:4px 9px; font-size:11.5px;">Capture: ON</button>
+            </div>
+          </div>
+          <div class="ctrl">
+            <label>Start Q (2^Q slots) <span id="val-r200-q">Q=4 (16)</span></label>
+            <input type="range" id="sl-r200-q" min="1" max="9" step="1" value="4" />
+          </div>
+          <div class="ctrl">
+            <label>Backscatter Rate (BLF) <span id="val-r200-blf">250 kHz</span></label>
+            <input type="range" id="sl-r200-blf" min="0" max="3" step="1" value="2" />
+          </div>
+          <div class="ctrl">
+            <label>Session <span id="val-r200-sess">S2 (TRAM ≥2s)</span></label>
+            <input type="range" id="sl-r200-sess" min="0" max="3" step="1" value="2" />
+          </div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric"><div class="m-label">Tags Inventoried</div><div class="m-val ok" id="r200-read">0 / 200</div></div>
+          <div class="metric"><div class="m-label">Elapsed Airtime</div><div class="m-val" id="r200-time">0 ms</div></div>
+          <div class="metric"><div class="m-label">Current Q (Slots)</div><div class="m-val" id="r200-q">Q=4 (16)</div></div>
+          <div class="metric"><div class="m-label">Read Rate</div><div class="m-val ok" id="r200-tps">--</div></div>
+          <div class="metric"><div class="m-label">Slots (OK / Empty / Coll)</div><div class="m-val" id="r200-slots">0 / 0 / 0</div></div>
+          <div class="metric"><div class="m-label">Slot Efficiency</div><div class="m-val" id="r200-eff">--</div></div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-bottom:6px;">
+              200-TAG PALLET MAP (distance 1.5m → 9.0m, colored by live WASM FSM state)
+            </div>
+            <canvas id="cv-r200-map" width="520" height="250"></canvas>
+          </div>
+          <div>
+            <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-bottom:6px;">
+              CUMULATIVE TAGS READ (green) &amp; DYNAMIC-Q TRAJECTORY (amber) vs. TIME
+            </div>
+            <canvas id="cv-r200-curve" width="520" height="250"></canvas>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div style="font-family:var(--mono); font-size:11px; color:var(--text-dim); margin-bottom:6px;">
+            LIVE READER RECEIVER BASEBAND I/Q ENVELOPE (TX PIE Commands vs. RX Backscatter: Clean / Empty / Collision / Capture)
+          </div>
+          <canvas id="cv-r200-rx" width="1060" height="140"></canvas>
+        </div>
+
+        <div class="pkt-log" id="r200-log" style="margin-top:10px; height:125px;"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 06: PATENT HISTORY & PAPER REFERENCES ==================== -->
+    <section id="sec-patents-papers">
+      <div class="chapter-tag">Chapter 06 · Silicon History, Patent War &amp; Literature</div>
+      <h2>From Caltech Synapses to a $150M Patent Settlement</h2>
+      <p class="lead">
+        The arc of RAIN RFID silicon is a textbook case of how academic device physics collides with commercial reality:
+        the founding neuromorphic hot-electron patents didn't build the moat—a <strong>915 MHz synchronous rectifier</strong>
+        and the <strong>hourglass adhesive channel between two bump pads</strong> did.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">Patent &amp; Business Timeline (1996 – 2026)</div></div>
+          <div style="font-size:13.2px; color:var(--text-dim); display:flex; flex-direction:column; gap:11px;">
+            <div><strong style="color:var(--gold);">1996 — Caltech Silicon Synapse (Diorio &amp; Mead):</strong> Published <em>"A Single-Transistor Silicon Synapse"</em> (IEEE TED), harnessing a known pMOS hot-carrier reliability effect (impact-ionized hot-electron injection) at nanoamps to update floating gates live in standard CMOS.</div>
+            <div><strong style="color:var(--gold);">2000–2002 — Impinj Founded &amp; Gilder Hype:</strong> Incorporated in Seattle around "Self-Adaptive Silicon" ADCs/DACs. George Gilder's May 2002 <em>Telecosm</em> report ("Tall tails") predicted Impinj would wipe out TI, ADI, Linear, and Maxim in converters within a year.</div>
+            <div><strong style="color:var(--gold);">2003–2004 — Double Pivot into RFID:</strong> Converters stalled in the telecom bust. Impinj first tried licensing single-poly logic-CMOS NVM (<strong>AEON</strong>) as IP (Jan 2003); when Wal-Mart's RFID mandate hit and Diorio co-chaired EPCglobal Gen2, CEO Bill Colleran pivoted Impinj into making its own Gen2 tags &amp; readers—later selling the AEON IP business to Virage Logic (Synopsys) for cash while keeping a license.</div>
+            <div><strong style="color:var(--gold);">2005–2008 — The Real RFID Patent Moat:</strong> Filed <code>US 7,221,596</code> (Pesavento et al., bidirectional FN pFET NVM), <code>US 7,561,866</code> (Oliver &amp; Diorio, floating-gate V<sub>t</sub>-trimmed rectifier), and <code>US 8,115,597</code> (Oliver, Hyde &amp; Peach, 2-T series synchronous rectifier)—right before Kotani's 2008–2009 4-T bridge papers.</div>
+            <div><strong style="color:var(--gold);">2019–2024 — The 5-Year War Against NXP:</strong> Impinj sued NXP over UCODE 8 &amp; 9 across California, Waco, Washington, and China. In <code>IPR2020-00519</code>, Impinj saved <code>'597</code> by distinguishing its 2-T series single-path rectifier from 4-T parallel bridges. In July 2023, a California jury found NXP infringed <code>'597</code> (rectifier) and willfully infringed <code>US 9,633,302</code> (Enduro flip-chip bump-pad glue channel); Impinj then swept 3 more patents in Waco (Nov 2023) while defeating every NXP countersuit.</div>
+            <div><strong style="color:var(--green);">March 2024 — Settlement ($45M + $15M+/yr):</strong> NXP paid $45M upfront plus $15M/year (escalating for up to 10 years, ~$150M+ total) with $0 back to Impinj, unless NXP designs around the indicator patents.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">Essential UHF RFID Papers &amp; Key Patents</div></div>
+          <div style="font-size:12.8px; color:var(--text-dim); display:flex; flex-direction:column; gap:10px;">
+            <div>
+              <strong style="color:var(--cyan);">K. Kotani, A. Sasaki &amp; T. Ito — IEEE JSSC, Nov 2009</strong><br/>
+              <a href="https://doi.org/10.1109/jssc.2009.2028955" target="_blank" style="color:var(--text);">"High-Efficiency Differential-Drive CMOS Rectifier for UHF RFIDs"</a> — The 500+ citation 4-T cross-coupled bridge hitting 67.5% PCE at 953 MHz in 0.18 µm CMOS.
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">K. Kotani &amp; T. Ito — IEEE A-SSCC 2007 / IEICE Trans. Electron. 2009</strong><br/>
+              <a href="https://www.jstage.jst.go.jp/article/transele/E92.C/1/E92.C_1_153/_article" target="_blank" style="color:var(--text);">"Self-Vth-Cancellation High-Efficiency CMOS Rectifier Circuit for UHF RFIDs"</a> — Static output-driven V<sub>th</sub> cancellation with built-in high-power self-regulation.
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">U. Karthaus &amp; M. Fischer — IEEE JSSC, Oct 2003</strong><br/>
+              <a href="https://pages.jh.edu/aandreo1/216/Bibliography/Systems/RFID/Fischer_2003.pdf" target="_blank" style="color:var(--text);">"Fully Integrated Passive UHF RFID Transponder IC With 16.7-µW Minimum RF Input Power"</a> — Foundational full-chip architecture, PSK backscatter &amp; matching (open PDF).
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">G. De Vita &amp; G. Iannaccone — IEEE TMTT, Sept 2005</strong><br/>
+              <a href="https://doi.org/10.1109/tmtt.2005.854229" target="_blank" style="color:var(--text);">"Design Criteria for the RF Section of UHF and Microwave Passive RFID Transponders"</a> — Gold-standard RF front-end &amp; rectifier analytical modeling.
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">R. Barnett, J. Liu &amp; S. Lazar — IEEE JSSC, 2009 (ISSCC 2007)</strong><br/>
+              <a href="https://doi.org/10.1109/jssc.2008.2010991" target="_blank" style="color:var(--text);">"A RF to DC Voltage Conversion Model for Multi-Stage Rectifiers in UHF RFID Transponders"</a> — Closed-form multi-stage rectifier equations &amp; TI's 130 nm Gen2 tag.
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">C. Peters et al. — IEEE ISCAS, 2009</strong><br/>
+              <a href="https://ieeexplore.ieee.org/document/5117951/" target="_blank" style="color:var(--text);">"Experimental Results on Power Efficient Single-Poly Floating Gate Rectifiers"</a> — Measured up to 75% PCE using single-poly floating-gate V<sub>t</sub> trimming.
+            </div>
+            <div>
+              <strong style="color:var(--cyan);">Y. Ma (Impinj) — IEEE IMW, 2006</strong><br/>
+              <a href="https://doi.org/10.1109/.2006.1629486" target="_blank" style="color:var(--text);">"Reliability and Qualification of a Floating Gate Memory Manufactured in a Generic Logic Process for RFID"</a> — Impinj's ~256b bidirectional FN pFET NVM in standard 3.3V I/O CMOS.
+            </div>
+            <div>
+              <strong style="color:var(--violet);">Key Impinj Patents Referenced in This Deep Dive:</strong><br/>
+              <code>US 6,965,142</code> (Diorio/Humes pFET IHEI synapse) ·
+              <code>US 7,221,596</code> (Pesavento et al. bidirectional FN pFET NVM) ·
+              <code>US 7,561,866</code> (Oliver/Diorio FG V<sub>t</sub>-trimmed rectifier) ·
+              <code>US 8,115,597</code> (2-T series synchronous rectifier, won vs. NXP) ·
+              <code>US 9,633,302</code> (Enduro bump-pad adhesive channel, won vs. NXP).
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

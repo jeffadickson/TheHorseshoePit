@@ -1,0 +1,57 @@
+* 06_fg_vt_trimmed_rectifier.cir
+* Impinj US Patent 7,561,866 / 8,244,201 (Oliver & Diorio):
+* Floating-Gate Vt-Trimmed 915 MHz CMOS Rectifier using REAL BSIM4 PTM180N (Vth0 = +0.40V)
+*
+* Compares THREE identical 4-stage Dickson rectifiers driven by a weak 340 mVpk 915 MHz RF wave:
+*   1) v(vdd_untrim) : Standard diode-connected PTM180N (Vfg_trim = 0.00V -> loses Vt every stage!)
+*   2) v(vdd_fg_opt) : Floating-gate trimmed near Vt  (Vfg_trim = +0.34V -> peak conduction & VDD!)
+*   3) v(vdd_fg_over): Over-trimmed past Vt           (Vfg_trim = +0.68V -> reverse leakage kills VDD, Fig 7D!)
+*
+* In silicon (US 7,561,866 Fig 9), Vfg_trim = Q_fg / C_tot is permanently stored as tunneled charge
+* on an isolated floating gate -> ZERO static DC bias current!
+
+.include modelcard.ptm
+.options gmin=1e-15
+
+* --- Weak 915 MHz Differential RF Input (340 mVpk < PTM180N Vth0 = 0.40V!) ---
+Vrf_p rfp 0 SIN(0 0.34 915e6)
+Vrf_n rfn 0 SIN(0 -0.34 915e6)
+
+* --- Canonical 4-Stage Floating-Gate Biased BSIM4 Dickson Pump (US 7,561,866 Fig 7A / Fig 9) ---
+* Note: In a diode-connected NMOS pumping A -> B, gate is tied to A + Vfg_trim (trapped FG charge)
+.subckt dickson_fg rfp rfn vout params: vtrim=0
+* Stage 1: GND -> n1
+Vfg1 fg1 0   {vtrim}
+M1   n1  fg1 0   0 PTM180N W=16u L=0.18u
+C1   rfp n1  1.5p
+
+* Stage 2: n1 -> n2
+Vfg2 fg2 n1  {vtrim}
+M2   n2  fg2 n1  0 PTM180N W=16u L=0.18u
+C2   rfn n2  1.5p
+
+* Stage 3: n2 -> n3
+Vfg3 fg3 n2  {vtrim}
+M3   n3  fg3 n2  0 PTM180N W=16u L=0.18u
+C3   rfp n3  1.5p
+
+* Stage 4: n3 -> vout
+Vfg4 fg4 n3  {vtrim}
+M4   vout fg4 n3 0 PTM180N W=16u L=0.18u
+
+Cstore vout 0 8p
+Rload  vout 0 300k
+.ends dickson_fg
+
+* === 1) UNTRIMMED STANDARD BSIM4 PTM180N (Vtrim = 0.00 V) ===
+X_untrim rfp rfn vdd_untrim  dickson_fg vtrim=0.00
+
+* === 2) OPTIMAL FLOATING-GATE TRIMMED NEAR Vt (Vtrim = +0.34 V) ===
+X_fg_opt rfp rfn vdd_fg_opt  dickson_fg vtrim=0.34
+
+* === 3) OVER-TRIMMED PAST Vt — REVERSE CONDUCTION (Vtrim = +0.68 V, Fig 7D) ===
+X_fg_ovr rfp rfn vdd_fg_over dickson_fg vtrim=0.68
+
+.ic v(vdd_untrim)=0 v(vdd_fg_opt)=0 v(vdd_fg_over)=0
+.tran 0.1n 280n uic
+.end
