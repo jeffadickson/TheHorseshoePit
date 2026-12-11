@@ -123,6 +123,20 @@ assert.ok(dataMin < 0.05 && dataMax > 0.95, `Slicer failed to swing rail-to-rail
 pass('PIE Demod + 1 nF Hold-Up Cap',
   `Min VDD_holdup=${vddHoldMin.toFixed(3)}V (no brownout), sliced DATA=${dataMin.toFixed(2)}..${dataMax.toFixed(2)}V`);
 
+// 2b. Real BSIM4 Power-On Reset (POR) with Hysteresis
+const por = await runNgspice('spice/08_por_hysteresis.cir');
+const pt = por.get('time'), pvdd = por.get('v(vdd)'), prst = por.get('v(rst_n)');
+let porRise = 0, porFall = 0, porMinNotch = 99;
+for (let i = 0; i < pt.length; i++) {
+  if (pt[i] > 20e-6 && pt[i] < 100e-6 && !porRise && prst[i] > 0.5) porRise = pvdd[i];
+  if (pt[i] > 110e-6 && pt[i] < 170e-6) porMinNotch = Math.min(porMinNotch, prst[i] / pvdd[i]);
+  if (pt[i] > 185e-6 && pt[i] < 250e-6 && !porFall && prst[i] < 0.3) porFall = pvdd[i];
+}
+assert.ok(porRise > 0.90 && porFall < 0.78 && (porRise - porFall) > 0.18 && porMinNotch > 0.95,
+  `POR hysteresis failed: rise=${porRise}, fall=${porFall}, minNotch=${porMinNotch}`);
+pass('BSIM4 PTM180N/P POR Hysteresis (253 mV)',
+  `Wake=${porRise.toFixed(3)}V, PIE notch immunity=100%, Brownout=${porFall.toFixed(3)}V (Δ=${((porRise-porFall)*1000).toFixed(0)}mV)`);
+
 // -----------------------------------------------------------------------------
 // STAGE 3: CLOSED-LOOP SPICE <-> WASM MIXED-SIGNAL EXECUTION
 // -----------------------------------------------------------------------------

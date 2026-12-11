@@ -2,3 +2,4 @@ node_modules/
 rtl/obj_dir/
 rtl/*.vvp
 rtl/*.vcd
+asic/runs/

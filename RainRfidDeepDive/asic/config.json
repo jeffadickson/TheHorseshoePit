@@ -1,0 +1,20 @@
+{
+  "DESIGN_NAME": "tt_um_rain_rfid",
+  "VERILOG_FILES": [
+    "dir::../rtl/pie_rx.v",
+    "dir::../rtl/gen2_tag.v",
+    "dir::../rtl/backscatter_tx.v",
+    "dir::../rtl/tt_um_rain_rfid.v"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_NET": "clk",
+  "CLOCK_PERIOD": 50,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [0, 0, 330.0, 225.76],
+  "FP_PDN_AUTO_ADJUST": true,
+  "PL_TARGET_DENSITY_PCT": 55,
+  "GRT_ALLOW_CONGESTION": false,
+  "RUN_LINTER": false,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_KLAYOUT_DRC": false
+}

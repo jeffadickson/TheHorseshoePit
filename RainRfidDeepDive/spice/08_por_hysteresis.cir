@@ -1,0 +1,40 @@
+* 08_por_hysteresis.cir
+* Real BSIM4 0.18um CMOS (modelcard.ptm PTM180N/PTM180P) Nanoamp RFID Power-On Reset (POR)
+* Textbook sub-threshold Vt-sum detector + hysteresis feedback switch + cap-to-VDD startup filter.
+* Demonstrates:
+*   1) Slow RF startup ramp (0 -> 1.15V): rst_n stays strictly 0V until VDD crosses V_POR_rise (~0.94V)
+*   2) PIE notches / backscatter droop (dips to 0.82V): rst_n stays HIGH (hysteresis blocks false reset!)
+*   3) RF multipath null (VDD drops below V_POR_fall ~0.72V): rst_n snaps LOW cleanly!
+*   4) Quiescent current < 150 nA!
+
+.include modelcard.ptm
+.options gmin=1e-15
+
+* --- Realistic Passive RFID Supply Profile (slow ramp + PIE notches + RF null + recovery) ---
+Vdd_src vdd 0 PWL(
++   0u 0.00   80u 1.15   110u 1.15
++ 112u 0.85  124u 0.85   126u 1.15
++ 145u 1.15  147u 0.82   159u 0.82  161u 1.12
++ 185u 1.12  230u 0.40   255u 0.40  310u 1.15  340u 1.15 )
+
+* --- 1. Nanoamp Vt-Referenced Threshold Stack with Hysteresis Tap ---
+* Pull-down resistor R_top + R_bot sets divider; when rst_n=1 (awake), M_hyst shorts R_hyst
+* to boost v_trip upward, lowering V_POR_fall by ~220 mV below V_POR_rise!
+M_dp1 v_diode v_diode vdd vdd PTM180P W=1.5u L=0.8u
+R_hyst v_diode v_trip 4Meg
+M_hyst v_diode rst_n v_trip 0 PTM180N W=2.0u L=0.5u
+R_bot  v_trip  0      16Meg
+
+* --- 2. High-Gain Starved Comparator Inverter (v_trip vs NMOS Vt ~ 0.40V) ---
+M_pu1  v_cmp   0      vdd vdd PTM180P W=0.35u L=2.2u
+M_cmp  v_cmp   v_trip 0   0   PTM180N W=6.0u  L=0.5u
+
+* --- 3. Cap-to-VDD Startup Filter (~1.2 us) + Output Buffer Inverter ---
+* C_flt tied to VDD ensures v_flt tracks VDD during 0..0.9V ramp -> rst_n = 0V (no startup glitch!)
+R_flt  v_cmp   v_flt  400k
+C_flt  vdd     v_flt  3.0p
+M_obp  rst_n   v_flt  vdd vdd PTM180P W=2.0u L=0.36u
+M_obn  rst_n   v_flt  0   0   PTM180N W=1.0u L=0.36u
+
+.tran 0.25u 340u
+.end

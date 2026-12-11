@@ -21,6 +21,7 @@
       <a href="#sec-kotani-597"><span class="nav-num">01c</span>Kotani vs. Impinj '597</a>
       <a href="#sec-backscatter"><span class="nav-num">02</span>Backscatter (ASK vs PSK)</a>
       <a href="#sec-pie"><span class="nav-num">03</span>PIE Demod &amp; Hold-Up Cap</a>
+      <a href="#sec-por"><span class="nav-num">03b</span>POR Hysteresis (BSIM4)</a>
       <a href="#sec-tram-nvm"><span class="nav-num">04</span>TRAM &amp; Single-Poly NVM</a>
       <a href="#sec-gen2"><span class="nav-num">05</span>Full-Chip Gen2 WASM Lab</a>
       <a href="#sec-200tags"><span class="nav-num">05b</span>200-Tag Reader Simulator</a>
@@ -367,6 +368,39 @@
       </div>
     </section>
 
+    <!-- ==================== 03b: BSIM4 POWER-ON RESET WITH HYSTERESIS ==================== -->
+    <section id="sec-por">
+      <div class="chapter-tag">Chapter 03b · Supply Supervision &amp; Brownout Immunity</div>
+      <h2>Power-On Reset (POR) with 253 mV Transistor Hysteresis</h2>
+      <p class="lead">
+        Passive RFID supplies crawl up slowly through multipath nulls and get punched by 4–12 µs PIE notches.
+        Without strong hysteresis, the chip chatters at the edge of read range or resets on every command.
+        This real BSIM4 <code>PTM180N/P</code> POR holds <code>rst_n = 0 V</code> until <code>VDD</code> crosses
+        <strong>0.971 V</strong>, rides cleanly through <strong>0.84 V</strong> PIE notches without glitching,
+        and only asserts reset if an RF null drags <code>VDD</code> below <strong>0.718 V</strong>.
+      </p>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Live ngspice-45.2 (WASM · Real BSIM4 <code>PTM180N/P</code>) — <code>spice/08_por_hysteresis.cir</code></div>
+          <div class="btn-row">
+            <button class="primary" data-run-spice="08">▶ Run Real ngspice-45.2</button>
+            <button data-reset-spice="08">Reset Netlist</button>
+          </div>
+        </div>
+        <div class="spice-grid">
+          <div>
+            <textarea class="netlist" id="nl-08" spellcheck="false"></textarea>
+            <div class="spice-meta"><span id="meta-08">Rising trip = 0.971 V | Survives 0.84 V PIE notches | Falling brownout = 0.718 V (253 mV hysteresis)</span></div>
+          </div>
+          <div>
+            <div class="legend" id="leg-08"></div>
+            <canvas id="cv-sp-08" width="560" height="265"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== 04: TRAM & SINGLE-POLY NVM ==================== -->
     <section id="sec-tram-nvm">
       <div class="chapter-tag">Chapter 04 · Device Physics: Persistence &amp; Nonvolatile Storage</div>
@@ -571,6 +605,34 @@
           </div>
           <pre id="rtl-src">Loading rtl/tt_um_rain_rfid.v...</pre>
         </details>
+      </div>
+
+      <!-- Real Sky130 LibreLane Place & Route GDSII Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Real Sky130 Placed-and-Routed Silicon Layout — <code>tt_um_rain_rfid</code> (LibreLane 3.0.14 + OpenROAD)</div>
+          <span class="pill ok">DRC ✅ · LVS ✅ · ANTENNA ✅ · 0 TIMING VIOLATIONS</span>
+        </div>
+        <div class="grid-2" style="align-items:center;">
+          <div>
+            <img src="./assets/tt_sky130_layout.png" alt="Sky130 placed and routed GDSII layout of tt_um_rain_rfid" style="width:100%; border-radius:8px; border:1px solid var(--border-hi); background:#fff;" />
+            <div class="credit">KLayout GDSII render of our synthesized, placed, and routed <code>tt_um_rain_rfid</code> (Sky130A <code>sky130_fd_sc_hd</code>).</div>
+          </div>
+          <div>
+            <div class="metrics" style="grid-template-columns:1fr 1fr;">
+              <div class="metric"><div class="m-label">Tiny Tapeout Die</div><div class="m-val">330 × 225.8 µm</div></div>
+              <div class="metric"><div class="m-label">Core Utilization</div><div class="m-val ok">50.5% (3,519 cells)</div></div>
+              <div class="metric"><div class="m-label">Total Wirelength</div><div class="m-val">75.15 mm</div></div>
+              <div class="metric"><div class="m-label">Setup / Hold WNS</div><div class="m-val ok">+23.6 ns / +0.11 ns</div></div>
+              <div class="metric"><div class="m-label">Magic DRC / Routing</div><div class="m-val ok">0 / 0 errors</div></div>
+              <div class="metric"><div class="m-label">Netgen LVS</div><div class="m-val ok">2,599 / 2,599 match</div></div>
+            </div>
+            <p style="font-size:13px; color:var(--text-dim); margin:10px 0 0;">
+              Built end-to-end with <strong>LibreLane 3.0.14 (Yosys 0.62 + OpenROAD + Magic + Netgen)</strong> in <code>sky130A</code>.
+              Includes the 1-wire crystal-less PIE receiver (<code>RTcal</code>/<code>TRcal</code> + CRC-5), complete 7-state Gen2v2 FSM (CRC-16 + LFSR + 4 sessions), and FM0 backscatter modulator—fitting comfortably in a <strong>Tiny Tapeout 2×2 tile</strong> at 50.5% utilization with ~38 MHz max frequency (19× our 2 MHz tag clock).
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 

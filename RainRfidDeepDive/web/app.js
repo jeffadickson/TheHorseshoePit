@@ -577,6 +577,14 @@ const SPICE_SPECS = {
       { var: 'v(vdd_597)',    label: "Impinj '597 2-T Series Sync",    color: '#34d399', width: 2.5 },
     ],
   },
+  '08': {
+    file: '/spice/08_por_hysteresis.cir',
+    traces: [
+      { var: 'v(vdd)',    label: 'VDD (Ramp + Notches + Null)', color: '#38bdf8', width: 2.0 },
+      { var: 'v(v_trip)', label: 'v_trip (Hysteresis Tap)',     color: '#f59e0b', width: 1.5 },
+      { var: 'v(rst_n)',  label: 'rst_n (0.97V↑ / 0.72V↓)',     color: '#34d399', width: 2.5 },
+    ],
+  },
 };
 
 const origNetlists = {};
@@ -599,12 +607,13 @@ async function initSpiceBench() {
     stEl.textContent = 'READY';
     stEl.className = 'pill ok';
 
-    // Auto-run all 7 BSIM4 ngspice circuits on load
+    // Auto-run all 8 BSIM4 ngspice circuits on load
     runSpiceCircuit('01');
     runSpiceCircuit('06');
     runSpiceCircuit('07');
     runSpiceCircuit('02');
     runSpiceCircuit('03');
+    runSpiceCircuit('08');
     runSpiceCircuit('04');
     runSpiceCircuit('05');
   } catch (err) {

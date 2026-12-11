@@ -135,11 +135,19 @@ module gen2_tag (
     reg [3:0]  next_q;
     reg [3:0]  eff_flags;
     reg        sel_match;
+    reg [15:0] epc_lo_reg;
+    reg [15:0] user_lo_reg;
+    reg        por_loaded;
+
+    always @(*) begin
+        epc_mem  = {epc_init[95:16], epc_lo_reg};
+        user_mem = {user_init[31:16], user_lo_reg};
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state       <= ST_READY;
-            sess_flags  <= {tram_s3_init, tram_s2_init, tram_s1_init, 1'b0};
+            sess_flags  <= 4'b0000;
             sl_flag     <= 1'b0;
             lock_bits   <= 2'b00;
             slot_cnt    <= 15'd0;
@@ -147,9 +155,10 @@ module gen2_tag (
             cur_session <= 2'd0;
             rn16_reg    <= 16'h0000;
             handle_reg  <= 16'h0000;
-            epc_mem     <= epc_init;
-            user_mem    <= user_init;
-            lfsr        <= (lfsr_seed == 16'h0000) ? 16'hACE1 : lfsr_seed;
+            epc_lo_reg  <= 16'h9ABC;
+            user_lo_reg <= 16'hA5A5;
+            lfsr        <= 16'hBEEF;
+            por_loaded  <= 1'b0;
             resp_valid  <= 1'b0;
             resp_type   <= RESP_NONE;
             resp_data   <= 16'h0000;
@@ -157,7 +166,16 @@ module gen2_tag (
             resp_valid <= 1'b0;
             resp_type  <= RESP_NONE;
 
-            r1 = lfsr_next(lfsr);
+            // Load dynamic POR inputs (TRAM caps, seed, initial NVM low words) cleanly on first clock
+            if (!por_loaded) begin
+                por_loaded  <= 1'b1;
+                sess_flags  <= {tram_s3_init, tram_s2_init, tram_s1_init, 1'b0};
+                epc_lo_reg  <= epc_init[15:0];
+                user_lo_reg <= user_init[15:0];
+                lfsr        <= (lfsr_seed == 16'h0000) ? 16'hACE1 : lfsr_seed;
+            end
+
+            r1 = lfsr_next(por_loaded ? lfsr : ((lfsr_seed == 16'h0000) ? 16'hACE1 : lfsr_seed));
             r2 = lfsr_next(r1);
             lfsr <= r1;
 
@@ -169,7 +187,7 @@ module gen2_tag (
                     // QUERY
                     // ---------------------------------------------------------
                     CMD_QUERY: begin
-                        eff_flags = sess_flags;
+                        eff_flags = por_loaded ? sess_flags : {tram_s3_init, tram_s2_init, tram_s1_init, 1'b0};
                         if (tram_s1_expired) eff_flags[1] = 1'b0;
                         if ((state == ST_ACKNOWLEDGED || state == ST_OPEN || state == ST_SECURED) &&
                             (cmd_session == cur_session)) begin
@@ -353,8 +371,8 @@ module gen2_tag (
                                 resp_type <= RESP_ERR_LOCK;
                                 resp_data <= 16'h0004; // Gen2 Memory Locked (TID is always ROM)
                             end else begin
-                                if (cmd_updn == 2'd1)      epc_mem[15:0]  <= cmd_data[15:0];
-                                else if (cmd_updn == 2'd3) user_mem[15:0] <= cmd_data[15:0];
+                                if (cmd_updn == 2'd1)      epc_lo_reg  <= cmd_data[15:0];
+                                else if (cmd_updn == 2'd3) user_lo_reg <= cmd_data[15:0];
                                 resp_type <= RESP_WRITE_OK;
                                 resp_data <= handle_reg;
                             end
